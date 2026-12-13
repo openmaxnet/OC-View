@@ -3,7 +3,6 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { GraphRow, GraphSegment } from "../git/types.js";
 import { createGitApi } from "./api.js";
 import type { definition } from "./definition.js";
-import { pickRepository, repoFor, setRepoFor } from "./repo.js";
 import { changeVersion, graphPath, setGraphPath } from "./state.js";
 
 const ROW_HEIGHT = 24;
@@ -77,7 +76,7 @@ export function GraphPanel(props: PanelProps) {
   const [filterSince, setFilterSince] = createSignal("");
   const [showFilters, setShowFilters] = createSignal(false);
 
-  const directory = () => repoFor(props.session.key, props.session.directory);
+  const directory = () => props.session.directory;
 
   createEffect(() => {
     const path = graphPath();
@@ -174,14 +173,6 @@ export function GraphPanel(props: PanelProps) {
   };
 
   const openScm = () => ctx.layout.open(`${ctx.id}:scm`, props.session, { background: true });
-
-  const chooseRepo = async () => {
-    const path = await pickRepository(ctx, ctx.t("scm.chooseRepo"));
-    if (path) {
-      setRepoFor(props.session.key, path);
-      setRefresh((value) => value + 1);
-    }
-  };
 
   const openStashes = async () => {
     const list = stashes.latest?.stashes ?? [];
@@ -318,13 +309,6 @@ export function GraphPanel(props: PanelProps) {
       <div style="display:flex;align-items:center;gap:6px;padding:8px;border-bottom:1px solid var(--v2-border-weak, #8883)">
         <span style="flex:1;font-weight:600">{ctx.t("panel.graph")}</span>
         <ui.IconButton
-          icon="file-document"
-          label={ctx.t("panel.scm")}
-          size="small"
-          variant="ghost"
-          onClick={openScm}
-        />
-        <ui.IconButton
           icon="funnel"
           label={ctx.t("graph.filters")}
           size="small"
@@ -410,12 +394,10 @@ export function GraphPanel(props: PanelProps) {
         fallback={
           <div style="padding:16px;display:flex;justify-content:center">
             <Show when={log.error} fallback={<ui.Loader size="small" />}>
-              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+              <div style="display:flex;flex-direction:column;gap:8px;text-align:center">
                 <div style="font-size:12px;opacity:.75">{ctx.t("scm.noRepoTitle")}</div>
                 <div style="font-size:11px;opacity:.55">{ctx.t("scm.notRepo")}</div>
-                <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
-                  {ctx.t("scm.chooseRepo")}
-                </ui.Button>
+                <div style="font-size:11px;opacity:.45">{ctx.t("scm.workspaceHint")}</div>
               </div>
             </Show>
           </div>

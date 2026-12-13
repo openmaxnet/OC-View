@@ -3,13 +3,11 @@ import { readBlame } from "./git/blame.js";
 import { readBranches } from "./git/branches.js";
 import { readConflicts, resolveConflict } from "./git/conflicts.js";
 import { readDiff } from "./git/diff.js";
-import { discoverRepos } from "./git/discover.js";
 import { GitError } from "./git/errors.js";
 import { readCommit, readLog } from "./git/log.js";
 import {
   checkout,
   cherryPick,
-  clone,
   commitChanges,
   createBranch,
   createTag,
@@ -655,25 +653,6 @@ export default Plugin.define({
           await removeRemote(directory, readString(input, "name"), context.signal);
           notify(directory, "refs");
           return {};
-        } catch (error) {
-          return toRpcError(context, error);
-        }
-      },
-
-      clone: async (input, context) => {
-        const directory = readString(input, "directory");
-        try {
-          await clone(readString(input, "url"), directory, context.signal);
-          notify(directory, "refs");
-          return { directory };
-        } catch (error) {
-          return toRpcError(context, error);
-        }
-      },
-
-      repos: async (input, context) => {
-        try {
-          return { repos: await discoverRepos(readString(input, "directory")) };
         } catch (error) {
           return toRpcError(context, error);
         }

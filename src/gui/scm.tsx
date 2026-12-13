@@ -4,7 +4,6 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { FileStatus } from "../git/types.js";
 import { createGitApi } from "./api.js";
 import type { definition } from "./definition.js";
-import { pickRepository, repoFor, setRepoFor } from "./repo.js";
 import { changeVersion, setGraphPath } from "./state.js";
 
 function describeError(error: unknown): string {
@@ -25,10 +24,8 @@ export function ScmPanel(props: PanelProps) {
   const [refresh, setRefresh] = createSignal(0);
   const [message, setMessage] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  const [amend, setAmend] = createSignal(false);
-  const [manual, setManual] = createSignal("");
 
-  const directory = () => repoFor(props.session.key, props.session.directory);
+  const directory = () => props.session.directory;
 
   createKeyed(
     () => props.session.directory,
@@ -62,27 +59,7 @@ export function ScmPanel(props: PanelProps) {
       : (value.branch ?? ctx.t("graph.detached"));
   });
 
-  const chooseRepo = async () => {
-    const path = await pickRepository(ctx, ctx.t("scm.chooseRepo"));
-    if (path) {
-      setRepoFor(props.session.key, path);
-      setRefresh((value) => value + 1);
-    }
-  };
-
   const ready = () => !!status.latest && !status.error;
-
-  const nearby = createLatest(
-    () => `${directory()}#${refresh()}`,
-    (_key, signal) => api.repos(directory(), signal),
-  );
-
-  const openPath = (path: string) => {
-    const clean = path.trim();
-    if (!clean) return;
-    setRepoFor(props.session.key, clean);
-    setRefresh((value) => value + 1);
-  };
 
   const groups = createMemo(() => {
     const files = status.latest?.files ?? [];
@@ -182,21 +159,18 @@ export function ScmPanel(props: PanelProps) {
     const text = message().trim();
     if (!text) return;
     await run(async () => {
-      await api.commitChanges(directory(), text, amend());
+      await api.commitChanges(directory(), text);
       setMessage("");
-      setAmend(false);
     });
   };
 
-  const commitAndPush = async () => {
-    const text = message().trim();
-    if (!text) return;
-    await run(async () => {
-      await api.commitChanges(directory(), text, amend());
-      await api.push(directory());
-      setMessage("");
-      setAmend(false);
+  const amendLast = async () => {
+    const text = await ctx.dialogs.prompt({
+      title: ctx.t("scm.amend"),
+      placeholder: ctx.t("scm.commitPlaceholder"),
     });
+    if (!text) return;
+    await run(() => api.commitChanges(directory(), text, true));
   };
 
   const pickBranch = async () => {
@@ -316,60 +290,93 @@ export function ScmPanel(props: PanelProps) {
     if (confirmed) await run(() => api.removeRemote(directory(), choice));
   };
 
-  const cloneRepository = async () => {
-    const url = await ctx.dialogs.prompt({
-      title: ctx.t("scm.cloneUrl"),
-      placeholder: "https://github.com/org/repo.git",
-    });
-    if (!url) return;
-
-    let destination: string | undefined;
-    if (ctx.desktop) {
-      const [parent] = await ctx.desktop.pick({
-        directory: true,
-        title: ctx.t("scm.cloneParent"),
-      });
-      if (!parent) return;
-      const name =
-        url
-          .replace(/\/+$/, "")
-          .split(/[\\/:]/)
-          .pop()
-          ?.replace(/\.git$/, "") || "repository";
-      destination = `${parent.replace(/[\\/]+$/, "")}/${name}`;
-    } else {
-      destination = await ctx.dialogs.prompt({ title: ctx.t("scm.cloneParent") });
-    }
-    if (!destination) return;
-
-    await run(async () => {
-      await api.clone(url, destination);
-      setRepoFor(props.session.key, destination);
-    });
-  };
-
   const scmMenu = async () => {
     const action = await ctx.dialogs.select<string>({
       title: ctx.t("scm.more"),
       options: [
-        { value: "stash", title: ctx.t("scm.menu.stash") },
-        { value: "stashes", title: ctx.t("scm.menu.stashes") },
-        { value: "force-push", title: ctx.t("scm.menu.forcePush") },
-        { value: "remotes", title: ctx.t("scm.menu.remotes") },
-        { value: "delete-tag", title: ctx.t("scm.menu.deleteTag") },
-        { value: "new-branch", title: ctx.t("scm.menu.newBranch") },
-        { value: "delete-branch", title: ctx.t("scm.menu.deleteBranch") },
-        { value: "rename-branch", title: ctx.t("scm.menu.renameBranch") },
-        { value: "sync", title: ctx.t("scm.menu.sync") },
-        { value: "publish", title: ctx.t("scm.menu.publish") },
-        { value: "graph", title: ctx.t("scm.menu.graph") },
-        { value: "checkout", title: ctx.t("scm.menu.checkout") },
-        { value: "commit-all", title: ctx.t("scm.menu.commitAll") },
-        { value: "discard-all", title: ctx.t("scm.menu.discardAll") },
-        { value: "clone", title: ctx.t("scm.menu.clone") },
+        { value: "pull", title: ctx.t("scm.pull"), group: ctx.t("scm.group.sync") },
+        { value: "push", title: ctx.t("scm.push"), group: ctx.t("scm.group.sync") },
+        { value: "sync", title: ctx.t("scm.menu.sync"), group: ctx.t("scm.group.sync") },
+        { value: "fetch", title: ctx.t("scm.fetch"), group: ctx.t("scm.group.sync") },
+        {
+          value: "force-push",
+          title: ctx.t("scm.menu.forcePush"),
+          group: ctx.t("scm.group.sync"),
+        },
+        { value: "publish", title: ctx.t("scm.menu.publish"), group: ctx.t("scm.group.sync") },
+        {
+          value: "commit-push",
+          title: ctx.t("scm.commitAndPush"),
+          group: ctx.t("scm.group.commit"),
+        },
+        {
+          value: "commit-all",
+          title: ctx.t("scm.menu.commitAll"),
+          group: ctx.t("scm.group.commit"),
+        },
+        { value: "amend", title: ctx.t("scm.amend"), group: ctx.t("scm.group.commit") },
+        { value: "undo", title: ctx.t("scm.undo"), group: ctx.t("scm.group.commit") },
+        {
+          value: "discard-all",
+          title: ctx.t("scm.menu.discardAll"),
+          group: ctx.t("scm.group.changes"),
+        },
+        { value: "checkout", title: ctx.t("scm.menu.checkout"), group: ctx.t("scm.group.branch") },
+        {
+          value: "new-branch",
+          title: ctx.t("scm.menu.newBranch"),
+          group: ctx.t("scm.group.branch"),
+        },
+        {
+          value: "delete-branch",
+          title: ctx.t("scm.menu.deleteBranch"),
+          group: ctx.t("scm.group.branch"),
+        },
+        {
+          value: "rename-branch",
+          title: ctx.t("scm.menu.renameBranch"),
+          group: ctx.t("scm.group.branch"),
+        },
+        { value: "stash", title: ctx.t("scm.menu.stash"), group: ctx.t("scm.group.stash") },
+        { value: "stashes", title: ctx.t("scm.menu.stashes"), group: ctx.t("scm.group.stash") },
+        { value: "delete-tag", title: ctx.t("scm.menu.deleteTag"), group: ctx.t("scm.group.tags") },
+        { value: "remotes", title: ctx.t("scm.menu.remotes"), group: ctx.t("scm.group.remote") },
+        { value: "graph", title: ctx.t("scm.menu.graph"), group: ctx.t("scm.group.view") },
       ],
     });
     if (!action) return;
+
+    if (action === "pull") {
+      const stored = ctx.stores.prefs.value.pullMode;
+      const mode = stored === "rebase" || stored === "merge" ? stored : "ff-only";
+      await run(() => api.pull(directory(), mode));
+      return;
+    }
+    if (action === "push") {
+      await run(() => api.push(directory()));
+      return;
+    }
+    if (action === "fetch") {
+      await run(() => api.fetch(directory()));
+      return;
+    }
+    if (action === "commit-push") {
+      const text = await ctx.dialogs.prompt({ title: ctx.t("scm.commitPlaceholder") });
+      if (!text) return;
+      await run(async () => {
+        await api.commitChanges(directory(), text);
+        await api.push(directory());
+      });
+      return;
+    }
+    if (action === "amend") {
+      await amendLast();
+      return;
+    }
+    if (action === "undo") {
+      await undoLastCommit();
+      return;
+    }
 
     if (action === "stash") {
       const message = await ctx.dialogs.prompt({ title: ctx.t("scm.stashPrompt") });
@@ -493,10 +500,6 @@ export function ScmPanel(props: PanelProps) {
           ),
         );
       }
-      return;
-    }
-    if (action === "clone") {
-      await cloneRepository();
     }
   };
 
@@ -545,19 +548,12 @@ export function ScmPanel(props: PanelProps) {
           type="button"
           style="flex:1;min-width:0;display:flex;align-items:center;gap:4px;background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;font-weight:600"
           title={ctx.t("scm.checkout")}
-          onClick={() => (ready() ? void pickBranch() : void chooseRepo())}
+          onClick={() => (ready() ? void pickBranch() : undefined)}
         >
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
             {branchLabel()}
           </span>
         </button>
-        <ui.IconButton
-          icon="folder"
-          label={ctx.t("scm.chooseRepo")}
-          size="small"
-          variant="ghost"
-          onClick={() => void chooseRepo()}
-        />
         <ui.IconButton
           icon="refresh"
           label={ctx.t("scm.refresh")}
@@ -565,34 +561,6 @@ export function ScmPanel(props: PanelProps) {
           variant="ghost"
           disabled={busy()}
           onClick={() => setRefresh((value) => value + 1)}
-        />
-        <ui.IconButton
-          icon="cloud-upload"
-          label={ctx.t("scm.fetch")}
-          size="small"
-          variant="ghost"
-          disabled={busy() || !ready()}
-          onClick={() => void run(() => api.fetch(directory()))}
-        />
-        <ui.IconButton
-          icon="arrow-down-to-line"
-          label={ctx.t("scm.pull")}
-          size="small"
-          variant="ghost"
-          disabled={busy() || !ready()}
-          onClick={() => {
-            const stored = ctx.stores.prefs.value.pullMode;
-            const mode = stored === "rebase" || stored === "merge" ? stored : "ff-only";
-            void run(() => api.pull(directory(), mode));
-          }}
-        />
-        <ui.IconButton
-          icon="arrow-up"
-          label={ctx.t("scm.push")}
-          size="small"
-          variant="ghost"
-          disabled={busy() || !ready()}
-          onClick={() => void run(() => api.push(directory()))}
         />
         <ui.IconButton
           icon="outline-dots"
@@ -613,47 +581,10 @@ export function ScmPanel(props: PanelProps) {
                 when={status.error}
                 fallback={<ui.Loader size="small" />}
                 children={
-                  <div style="display:flex;flex-direction:column;gap:10px;text-align:left;max-width:320px;width:100%">
-                    <div style="font-size:12px;opacity:.75;text-align:center">
-                      {ctx.t("scm.noRepoTitle")}
-                    </div>
-                    <div style="font-size:11px;opacity:.55;text-align:center">
-                      {ctx.t("scm.notRepo")}
-                    </div>
-                    <Show when={(nearby.latest?.repos.length ?? 0) > 0}>
-                      <ui.Select
-                        label={ctx.t("scm.nearbyRepos")}
-                        value={undefined}
-                        placeholder={ctx.t("scm.nearbyRepos")}
-                        options={(nearby.latest?.repos ?? []).map((repo) => ({
-                          value: repo,
-                          label: repo,
-                        }))}
-                        onChange={(path) => openPath(path)}
-                      />
-                    </Show>
-                    <ui.TextInput
-                      label={ctx.t("scm.repoPath")}
-                      value={manual()}
-                      onInput={setManual}
-                      onSubmit={openPath}
-                      placeholder="D:/WorkSpace/Code/OCView"
-                    />
-                    <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap">
-                      <ui.Button variant="contrast" size="small" onClick={() => openPath(manual())}>
-                        {ctx.t("scm.openPath")}
-                      </ui.Button>
-                      <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
-                        {ctx.t("scm.chooseRepo")}
-                      </ui.Button>
-                      <ui.Button
-                        variant="ghost"
-                        size="small"
-                        onClick={() => void cloneRepository()}
-                      >
-                        {ctx.t("scm.menu.clone")}
-                      </ui.Button>
-                    </div>
+                  <div style="display:flex;flex-direction:column;gap:8px;text-align:center;max-width:320px">
+                    <div style="font-size:12px;opacity:.75">{ctx.t("scm.noRepoTitle")}</div>
+                    <div style="font-size:11px;opacity:.55">{ctx.t("scm.notRepo")}</div>
+                    <div style="font-size:11px;opacity:.45">{ctx.t("scm.workspaceHint")}</div>
                   </div>
                 }
               />
@@ -781,42 +712,21 @@ export function ScmPanel(props: PanelProps) {
 
       <Show when={ready()}>
         <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border-top:1px solid var(--v2-border-weak, #8883)">
-          <div style="display:flex;align-items:center;gap:8px">
-            <ui.Switch label={ctx.t("scm.amend")} checked={amend()} onChange={setAmend} />
-            <span style="flex:1" />
-            <ui.Button
-              variant="ghost"
-              size="small"
-              disabled={busy()}
-              onClick={() => void undoLastCommit()}
-            >
-              {ctx.t("scm.undo")}
-            </ui.Button>
-          </div>
           <ui.TextInput
             label={ctx.t("scm.commitPlaceholder")}
             value={message()}
             onInput={setMessage}
             onSubmit={() => void commit()}
           />
-          <div style="display:flex;gap:6px">
-            <ui.Button
-              variant="contrast"
-              disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
-              busy={busy()}
-              onClick={() => void commit()}
-            >
-              {ctx.t("scm.commit")}
-              <Show when={stagedCount() > 0}> {`(${stagedCount()})`}</Show>
-            </ui.Button>
-            <ui.Button
-              variant="neutral"
-              disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
-              onClick={() => void commitAndPush()}
-            >
-              {ctx.t("scm.commitAndPush")}
-            </ui.Button>
-          </div>
+          <ui.Button
+            variant="contrast"
+            disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
+            busy={busy()}
+            onClick={() => void commit()}
+          >
+            {ctx.t("scm.commit")}
+            <Show when={stagedCount() > 0}> {`(${stagedCount()})`}</Show>
+          </ui.Button>
         </div>
       </Show>
     </div>

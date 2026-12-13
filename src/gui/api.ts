@@ -140,6 +140,9 @@ export function createGitApi(ctx: Context) {
     clone: (url: string, directory: string) =>
       rpc.clone({ url, directory }) as Promise<{ directory: string }>,
 
+    repos: (directory: string, signal?: AbortSignal) =>
+      rpc.repos({ directory }, callOptions(signal)) as Promise<{ repos: string[] }>,
+
     conflicts: (directory: string) => rpc.conflicts({ directory }) as Promise<{ files: string[] }>,
 
     blame: (directory: string, path: string) =>

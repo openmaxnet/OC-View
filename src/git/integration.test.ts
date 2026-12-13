@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readBranches } from "./branches.js";
 import { readConflicts, resolveConflict } from "./conflicts.js";
 import { readDiff } from "./diff.js";
+import { discoverRepos } from "./discover.js";
 import { readLog } from "./log.js";
 import {
   checkout,
@@ -323,5 +324,23 @@ describe("git engine against a real repository", () => {
     const info = await readInfo(target);
     expect(info.branch).toBe("main");
     expect((await readLog(target)).rows).toHaveLength(1);
+  });
+
+  it("discovers repositories next to a scratch directory", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "ocview-discover-"));
+    repos.push(parent);
+    const sibling = join(parent, "real-repo");
+    mkdirSync(sibling);
+    run(sibling, ["init", "-q", "-b", "main"]);
+    run(sibling, ["config", "user.email", "dev@example.com"]);
+    run(sibling, ["config", "user.name", "Dev"]);
+    writeFileSync(join(sibling, "a.txt"), "one\n");
+    run(sibling, ["add", "a.txt"]);
+    run(sibling, ["commit", "-q", "-m", "initial"]);
+
+    const scratch = join(parent, "scratch");
+    mkdirSync(scratch);
+    const found = await discoverRepos(scratch);
+    expect(found).toContain(sibling);
   });
 });

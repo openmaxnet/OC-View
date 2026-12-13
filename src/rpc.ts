@@ -501,6 +501,11 @@ export const Git = Rpc.define({
       output: object,
       errors,
     },
+    repos: {
+      input: directory,
+      output: object,
+      errors,
+    },
     removeRemote: {
       input: {
         type: "object",

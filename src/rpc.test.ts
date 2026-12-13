@@ -30,6 +30,7 @@ describe("rpc contract", () => {
       "remotes",
       "removeRemote",
       "renameBranch",
+      "repos",
       "reset",
       "resolve",
       "revert",

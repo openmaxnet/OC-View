@@ -26,6 +26,7 @@ export function ScmPanel(props: PanelProps) {
   const [message, setMessage] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [amend, setAmend] = createSignal(false);
+  const [manual, setManual] = createSignal("");
 
   const directory = () => repoFor(props.session.key, props.session.directory);
 
@@ -70,6 +71,18 @@ export function ScmPanel(props: PanelProps) {
   };
 
   const ready = () => !!status.latest && !status.error;
+
+  const nearby = createLatest(
+    () => `${directory()}#${refresh()}`,
+    (_key, signal) => api.repos(directory(), signal),
+  );
+
+  const openPath = (path: string) => {
+    const clean = path.trim();
+    if (!clean) return;
+    setRepoFor(props.session.key, clean);
+    setRefresh((value) => value + 1);
+  };
 
   const groups = createMemo(() => {
     const files = status.latest?.files ?? [];
@@ -600,15 +613,47 @@ export function ScmPanel(props: PanelProps) {
                 when={status.error}
                 fallback={<ui.Loader size="small" />}
                 children={
-                  <div style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
-                    <div style="font-size:12px;opacity:.75">{ctx.t("scm.noRepoTitle")}</div>
-                    <div style="font-size:11px;opacity:.55">{ctx.t("scm.notRepo")}</div>
-                    <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
-                      {ctx.t("scm.chooseRepo")}
-                    </ui.Button>
-                    <ui.Button variant="ghost" size="small" onClick={() => void cloneRepository()}>
-                      {ctx.t("scm.menu.clone")}
-                    </ui.Button>
+                  <div style="display:flex;flex-direction:column;gap:10px;text-align:left;max-width:320px;width:100%">
+                    <div style="font-size:12px;opacity:.75;text-align:center">
+                      {ctx.t("scm.noRepoTitle")}
+                    </div>
+                    <div style="font-size:11px;opacity:.55;text-align:center">
+                      {ctx.t("scm.notRepo")}
+                    </div>
+                    <Show when={(nearby.latest?.repos.length ?? 0) > 0}>
+                      <ui.Select
+                        label={ctx.t("scm.nearbyRepos")}
+                        value={undefined}
+                        placeholder={ctx.t("scm.nearbyRepos")}
+                        options={(nearby.latest?.repos ?? []).map((repo) => ({
+                          value: repo,
+                          label: repo,
+                        }))}
+                        onChange={(path) => openPath(path)}
+                      />
+                    </Show>
+                    <ui.TextInput
+                      label={ctx.t("scm.repoPath")}
+                      value={manual()}
+                      onInput={setManual}
+                      onSubmit={openPath}
+                      placeholder="D:/WorkSpace/Code/OCView"
+                    />
+                    <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap">
+                      <ui.Button variant="contrast" size="small" onClick={() => openPath(manual())}>
+                        {ctx.t("scm.openPath")}
+                      </ui.Button>
+                      <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
+                        {ctx.t("scm.chooseRepo")}
+                      </ui.Button>
+                      <ui.Button
+                        variant="ghost"
+                        size="small"
+                        onClick={() => void cloneRepository()}
+                      >
+                        {ctx.t("scm.menu.clone")}
+                      </ui.Button>
+                    </div>
                   </div>
                 }
               />

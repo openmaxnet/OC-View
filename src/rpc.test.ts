@@ -10,6 +10,7 @@ describe("rpc contract", () => {
       "branches",
       "checkout",
       "cherryPick",
+      "clone",
       "commit",
       "commitChanges",
       "conflicts",

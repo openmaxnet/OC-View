@@ -4,6 +4,7 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { FileStatus } from "../git/types.js";
 import { createGitApi } from "./api.js";
 import type { definition } from "./definition.js";
+import { pickRepository, repoFor, setRepoFor } from "./repo.js";
 import { changeVersion, setGraphPath } from "./state.js";
 
 function describeError(error: unknown): string {
@@ -26,11 +27,12 @@ export function ScmPanel(props: PanelProps) {
   const [busy, setBusy] = createSignal(false);
   const [amend, setAmend] = createSignal(false);
 
-  const directory = () => props.session.directory;
+  const directory = () => repoFor(props.session.key, props.session.directory);
 
   createKeyed(
     () => props.session.directory,
     () => {
+      if (directory() !== props.session.directory) return;
       const live = changes();
       if (live.status === "active") {
         onCleanup(live.value.watch(props.screen, "details"));
@@ -39,13 +41,15 @@ export function ScmPanel(props: PanelProps) {
   );
 
   const status = createLatest(
-    () => `${props.session.directory}#${changeVersion()}#${refresh()}`,
-    (_key, signal) => api.status(props.session.directory, signal),
+    () => `${directory()}#${changeVersion()}#${refresh()}`,
+    (_key, signal) => api.status(directory(), signal),
   );
 
   const branchLabel = createMemo(() => {
+    if (status.error) return ctx.t("scm.noRepoTitle");
     const value = status.latest;
-    if (!value) return ctx.t("graph.detached");
+    if (!value) return ctx.t("scm.detecting");
+    if (value.detached) return ctx.t("graph.detached");
     const counts = [
       value.ahead > 0 ? `↑${value.ahead}` : "",
       value.behind > 0 ? `↓${value.behind}` : "",
@@ -56,6 +60,16 @@ export function ScmPanel(props: PanelProps) {
       ? `${value.branch ?? ctx.t("graph.detached")} ${counts}`
       : (value.branch ?? ctx.t("graph.detached"));
   });
+
+  const chooseRepo = async () => {
+    const path = await pickRepository(ctx, ctx.t("scm.chooseRepo"));
+    if (path) {
+      setRepoFor(props.session.key, path);
+      setRefresh((value) => value + 1);
+    }
+  };
+
+  const ready = () => !!status.latest && !status.error;
 
   const groups = createMemo(() => {
     const files = status.latest?.files ?? [];
@@ -118,9 +132,37 @@ export function ScmPanel(props: PanelProps) {
     if (confirmed) await run(() => api.discard(directory(), [file.path], file.staged));
   };
 
-  const openDiff = (path: string) => {
+  const openDiff = async (path: string) => {
     const live = changes();
-    if (live.status === "active") live.value.focus(props.session, path);
+    if (directory() === props.session.directory && live.status === "active") {
+      live.value.focus(props.session, path);
+      return;
+    }
+
+    try {
+      const result = await api.diff({ directory: directory(), mode: "working", path });
+      ctx.dialogs.open((dialog) => (
+        <ui.Dialog
+          title={path}
+          size="x-large"
+          footer={
+            <ui.Button variant="contrast" onClick={dialog.close}>
+              {ctx.t("scm.close")}
+            </ui.Button>
+          }
+        >
+          <pre style="max-height:60vh;overflow:auto;font-family:monospace;font-size:11px;white-space:pre-wrap">
+            {result.patch || "(no changes)"}
+          </pre>
+        </ui.Dialog>
+      ));
+    } catch (error) {
+      ctx.toast.show({
+        variant: "error",
+        title: ctx.t("error.title"),
+        description: describeError(error),
+      });
+    }
   };
 
   const commit = async () => {
@@ -276,6 +318,10 @@ export function ScmPanel(props: PanelProps) {
         { value: "sync", title: ctx.t("scm.menu.sync") },
         { value: "publish", title: ctx.t("scm.menu.publish") },
         { value: "graph", title: ctx.t("scm.menu.graph") },
+        { value: "checkout", title: ctx.t("scm.menu.checkout") },
+        { value: "commit-all", title: ctx.t("scm.menu.commitAll") },
+        { value: "discard-all", title: ctx.t("scm.menu.discardAll") },
+        { value: "clone", title: ctx.t("scm.menu.clone") },
       ],
     });
     if (!action) return;
@@ -368,6 +414,73 @@ export function ScmPanel(props: PanelProps) {
     if (action === "graph") {
       ctx.layout.open(`${ctx.id}:graph`, props.session, { background: true });
     }
+    if (action === "checkout") {
+      const ref = await ctx.dialogs.prompt({
+        title: ctx.t("scm.menu.checkout"),
+        placeholder: ctx.t("scm.refLabel"),
+      });
+      if (ref) await run(() => api.checkout(directory(), ref));
+      return;
+    }
+    if (action === "commit-all") {
+      const text = await ctx.dialogs.prompt({ title: ctx.t("scm.commitPlaceholder") });
+      if (!text) return;
+      await run(async () => {
+        await api.stageAll(directory());
+        await api.commitChanges(directory(), text);
+      });
+      return;
+    }
+    if (action === "discard-all") {
+      const confirmed = await ctx.dialogs.confirm({
+        title: ctx.t("scm.menu.discardAll"),
+        description: ctx.t("scm.discardAllConfirm"),
+        danger: true,
+      });
+      if (!confirmed) return;
+      const files = status.latest?.files ?? [];
+      if (files.length > 0) {
+        await run(() =>
+          api.discard(
+            directory(),
+            files.map((file) => file.path),
+            true,
+          ),
+        );
+      }
+      return;
+    }
+    if (action === "clone") {
+      const url = await ctx.dialogs.prompt({
+        title: ctx.t("scm.cloneUrl"),
+        placeholder: "https://github.com/org/repo.git",
+      });
+      if (!url) return;
+
+      let destination: string | undefined;
+      if (ctx.desktop) {
+        const [parent] = await ctx.desktop.pick({
+          directory: true,
+          title: ctx.t("scm.cloneParent"),
+        });
+        if (!parent) return;
+        const name =
+          url
+            .replace(/\/+$/, "")
+            .split(/[\\/:]/)
+            .pop()
+            ?.replace(/\.git$/, "") || "repository";
+        destination = `${parent.replace(/[\\/]+$/, "")}/${name}`;
+      } else {
+        destination = await ctx.dialogs.prompt({ title: ctx.t("scm.cloneParent") });
+      }
+      if (!destination) return;
+
+      await run(async () => {
+        await api.clone(url, destination);
+        setRepoFor(props.session.key, destination);
+      });
+    }
   };
 
   const openHistory = (path: string) => {
@@ -422,6 +535,13 @@ export function ScmPanel(props: PanelProps) {
           </span>
         </button>
         <ui.IconButton
+          icon="folder"
+          label={ctx.t("scm.chooseRepo")}
+          size="small"
+          variant="ghost"
+          onClick={() => void chooseRepo()}
+        />
+        <ui.IconButton
           icon="refresh"
           label={ctx.t("scm.refresh")}
           size="small"
@@ -434,7 +554,7 @@ export function ScmPanel(props: PanelProps) {
           label={ctx.t("scm.fetch")}
           size="small"
           variant="ghost"
-          disabled={busy()}
+          disabled={busy() || !ready()}
           onClick={() => void run(() => api.fetch(directory()))}
         />
         <ui.IconButton
@@ -442,7 +562,7 @@ export function ScmPanel(props: PanelProps) {
           label={ctx.t("scm.pull")}
           size="small"
           variant="ghost"
-          disabled={busy()}
+          disabled={busy() || !ready()}
           onClick={() => {
             const stored = ctx.stores.prefs.value.pullMode;
             const mode = stored === "rebase" || stored === "merge" ? stored : "ff-only";
@@ -454,7 +574,7 @@ export function ScmPanel(props: PanelProps) {
           label={ctx.t("scm.push")}
           size="small"
           variant="ghost"
-          disabled={busy()}
+          disabled={busy() || !ready()}
           onClick={() => void run(() => api.push(directory()))}
         />
         <ui.IconButton
@@ -462,19 +582,29 @@ export function ScmPanel(props: PanelProps) {
           label={ctx.t("scm.more")}
           size="small"
           variant="ghost"
-          disabled={busy()}
+          disabled={busy() || !ready()}
           onClick={() => void scmMenu()}
         />
       </div>
 
       <div style="flex:1;min-height:0;overflow:auto">
         <Show
-          when={status.latest}
+          when={ready()}
           fallback={
             <div style="padding:16px;display:flex;justify-content:center">
-              <Show when={status.error} fallback={<ui.Loader size="small" />}>
-                <div style="font-size:12px;opacity:.7">{describeError(status.error)}</div>
-              </Show>
+              <Show
+                when={status.error}
+                fallback={<ui.Loader size="small" />}
+                children={
+                  <div style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+                    <div style="font-size:12px;opacity:.75">{ctx.t("scm.noRepoTitle")}</div>
+                    <div style="font-size:11px;opacity:.55">{ctx.t("scm.notRepo")}</div>
+                    <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
+                      {ctx.t("scm.chooseRepo")}
+                    </ui.Button>
+                  </div>
+                }
+              />
             </div>
           }
         >
@@ -517,7 +647,7 @@ export function ScmPanel(props: PanelProps) {
                         <button
                           type="button"
                           style="flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer"
-                          onClick={() => openDiff(file.path)}
+                          onClick={() => void openDiff(file.path)}
                           title={file.path}
                         >
                           <ui.Icon name="file-document" size="small" />
@@ -597,44 +727,46 @@ export function ScmPanel(props: PanelProps) {
         </Show>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border-top:1px solid var(--v2-border-weak, #8883)">
-        <div style="display:flex;align-items:center;gap:8px">
-          <ui.Switch label={ctx.t("scm.amend")} checked={amend()} onChange={setAmend} />
-          <span style="flex:1" />
-          <ui.Button
-            variant="ghost"
-            size="small"
-            disabled={busy()}
-            onClick={() => void undoLastCommit()}
-          >
-            {ctx.t("scm.undo")}
-          </ui.Button>
+      <Show when={ready()}>
+        <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border-top:1px solid var(--v2-border-weak, #8883)">
+          <div style="display:flex;align-items:center;gap:8px">
+            <ui.Switch label={ctx.t("scm.amend")} checked={amend()} onChange={setAmend} />
+            <span style="flex:1" />
+            <ui.Button
+              variant="ghost"
+              size="small"
+              disabled={busy()}
+              onClick={() => void undoLastCommit()}
+            >
+              {ctx.t("scm.undo")}
+            </ui.Button>
+          </div>
+          <ui.TextInput
+            label={ctx.t("scm.commitPlaceholder")}
+            value={message()}
+            onInput={setMessage}
+            onSubmit={() => void commit()}
+          />
+          <div style="display:flex;gap:6px">
+            <ui.Button
+              variant="contrast"
+              disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
+              busy={busy()}
+              onClick={() => void commit()}
+            >
+              {ctx.t("scm.commit")}
+              <Show when={stagedCount() > 0}> {`(${stagedCount()})`}</Show>
+            </ui.Button>
+            <ui.Button
+              variant="neutral"
+              disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
+              onClick={() => void commitAndPush()}
+            >
+              {ctx.t("scm.commitAndPush")}
+            </ui.Button>
+          </div>
         </div>
-        <ui.TextInput
-          label={ctx.t("scm.commitPlaceholder")}
-          value={message()}
-          onInput={setMessage}
-          onSubmit={() => void commit()}
-        />
-        <div style="display:flex;gap:6px">
-          <ui.Button
-            variant="contrast"
-            disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
-            busy={busy()}
-            onClick={() => void commit()}
-          >
-            {ctx.t("scm.commit")}
-            <Show when={stagedCount() > 0}> {`(${stagedCount()})`}</Show>
-          </ui.Button>
-          <ui.Button
-            variant="neutral"
-            disabled={busy() || message().trim().length === 0 || stagedCount() === 0}
-            onClick={() => void commitAndPush()}
-          >
-            {ctx.t("scm.commitAndPush")}
-          </ui.Button>
-        </div>
-      </div>
+      </Show>
     </div>
   );
 }

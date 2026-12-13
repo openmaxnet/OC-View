@@ -9,12 +9,15 @@ Git source control and commit graph for OpenCode Desktop.
 
 ## What works
 
-- Source Control panel: grouped changes (conflicts / staged / changes / untracked), per-file and bulk stage / unstage, discard, commit, amend, undo last commit.
+- OCView sidebar: one panel with two tabs — Source Control and Git Graph.
+- Repository picker: if the session directory is not a Git repository, pick any repository folder; both tabs share the selection.
+- Source Control tab: grouped changes (conflicts / staged / changes / untracked), per-file and bulk stage / unstage, discard, commit, amend, undo last commit, commit all, discard all.
 - Conflict resolution: keep ours / theirs / both, then stage the result.
-- Git Graph panel: lane layout, refs, pagination, virtual scrolling, commit detail, search, branch / author / path / date filters, uncommitted-changes shortcut, right-click commit actions.
+- Git Graph tab: lane layout, refs, pagination, virtual scrolling, commit detail, search, branch / author / path / date filters, uncommitted-changes shortcut, right-click commit actions.
 - Commit actions: checkout, create branch, create tag, cherry-pick, revert, merge, rebase, soft/hard reset, compare with working tree, copy SHA / subject.
 - Branch picker: local and remote branches; picking a remote branch creates a local tracking branch.
 - Branch create / delete / rename, tag create / delete, fetch, pull, push, force push (with lease), publish, stash push / apply / pop / drop.
+- Clone a repository and switch the panel to it, and checkout to any branch, tag, or commit.
 - Remote management: list, add, remove.
 - File history and blame from the Source Control file row.
 - Settings page: pull strategy, destructive-action confirmation, graph palette (default / colorblind friendly).

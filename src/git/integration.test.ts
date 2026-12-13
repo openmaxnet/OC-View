@@ -9,6 +9,7 @@ import { readDiff } from "./diff.js";
 import { readLog } from "./log.js";
 import {
   checkout,
+  clone,
   commitChanges,
   createBranch,
   createTag,
@@ -306,5 +307,21 @@ describe("git engine against a real repository", () => {
 
     await removeRemote(directory, "origin");
     expect(await readRemotes(directory)).toEqual([]);
+  });
+
+  it("clones a repository into a new directory", async () => {
+    const source = createRepo();
+    writeFileSync(join(source, "a.txt"), "one\n");
+    run(source, ["add", "a.txt"]);
+    run(source, ["commit", "-q", "-m", "initial"]);
+
+    const parent = mkdtempSync(join(tmpdir(), "ocview-clone-"));
+    repos.push(parent);
+    const target = join(parent, "cloned");
+
+    await clone(source, target);
+    const info = await readInfo(target);
+    expect(info.branch).toBe("main");
+    expect((await readLog(target)).rows).toHaveLength(1);
   });
 });

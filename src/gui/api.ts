@@ -137,6 +137,9 @@ export function createGitApi(ctx: Context) {
     pushForce: (directory: string) =>
       rpc.push({ directory, forceWithLease: true }) as Promise<unknown>,
 
+    clone: (url: string, directory: string) =>
+      rpc.clone({ url, directory }) as Promise<{ directory: string }>,
+
     conflicts: (directory: string) => rpc.conflicts({ directory }) as Promise<{ files: string[] }>,
 
     blame: (directory: string, path: string) =>

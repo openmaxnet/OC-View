@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { GraphRow, GraphSegment } from "../git/types.js";
 import { createGitApi } from "./api.js";
 import type { definition } from "./definition.js";
+import { pickRepository, repoFor, setRepoFor } from "./repo.js";
 import { changeVersion, graphPath, setGraphPath } from "./state.js";
 
 const ROW_HEIGHT = 24;
@@ -76,7 +77,7 @@ export function GraphPanel(props: PanelProps) {
   const [filterSince, setFilterSince] = createSignal("");
   const [showFilters, setShowFilters] = createSignal(false);
 
-  const directory = () => props.session.directory;
+  const directory = () => repoFor(props.session.key, props.session.directory);
 
   createEffect(() => {
     const path = graphPath();
@@ -89,11 +90,11 @@ export function GraphPanel(props: PanelProps) {
 
   const log = createLatest(
     () =>
-      `${props.session.directory}#${changeVersion()}#${limit()}#${refresh()}#${filterRef()}#${filterAuthor()}#${filterPath()}#${filterSince()}`,
+      `${directory()}#${changeVersion()}#${limit()}#${refresh()}#${filterRef()}#${filterAuthor()}#${filterPath()}#${filterSince()}`,
     (_key, signal) =>
       api.log(
         {
-          directory: props.session.directory,
+          directory: directory(),
           limit: limit(),
           ...(filterRef() ? { ref: filterRef() } : {}),
           ...(filterAuthor() ? { author: filterAuthor() } : {}),
@@ -105,18 +106,18 @@ export function GraphPanel(props: PanelProps) {
   );
 
   const branches = createLatest(
-    () => `${props.session.directory}#${changeVersion()}`,
-    (_key, signal) => api.branches(props.session.directory, signal),
+    () => `${directory()}#${changeVersion()}`,
+    (_key, signal) => api.branches(directory(), signal),
   );
 
   const stashes = createLatest(
-    () => `${props.session.directory}#${changeVersion()}#${refresh()}`,
-    () => api.stashes(props.session.directory),
+    () => `${directory()}#${changeVersion()}#${refresh()}`,
+    () => api.stashes(directory()),
   );
 
   const status = createLatest(
-    () => `${props.session.directory}#${changeVersion()}#${refresh()}`,
-    (_key, signal) => api.status(props.session.directory, signal),
+    () => `${directory()}#${changeVersion()}#${refresh()}`,
+    (_key, signal) => api.status(directory(), signal),
   );
 
   const rows = createMemo(() => log.latest?.rows ?? []);
@@ -173,6 +174,14 @@ export function GraphPanel(props: PanelProps) {
   };
 
   const openScm = () => ctx.layout.open(`${ctx.id}:scm`, props.session, { background: true });
+
+  const chooseRepo = async () => {
+    const path = await pickRepository(ctx, ctx.t("scm.chooseRepo"));
+    if (path) {
+      setRepoFor(props.session.key, path);
+      setRefresh((value) => value + 1);
+    }
+  };
 
   const openStashes = async () => {
     const list = stashes.latest?.stashes ?? [];
@@ -401,7 +410,13 @@ export function GraphPanel(props: PanelProps) {
         fallback={
           <div style="padding:16px;display:flex;justify-content:center">
             <Show when={log.error} fallback={<ui.Loader size="small" />}>
-              <div style="font-size:12px;opacity:.7">{describeError(log.error)}</div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+                <div style="font-size:12px;opacity:.75">{ctx.t("scm.noRepoTitle")}</div>
+                <div style="font-size:11px;opacity:.55">{ctx.t("scm.notRepo")}</div>
+                <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
+                  {ctx.t("scm.chooseRepo")}
+                </ui.Button>
+              </div>
             </Show>
           </div>
         }

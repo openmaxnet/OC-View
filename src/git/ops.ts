@@ -1,3 +1,4 @@
+import { dirname, isAbsolute } from "node:path";
 import { classify, GitError } from "./errors.js";
 import { git } from "./exec.js";
 import { serialize } from "./queue.js";
@@ -297,6 +298,22 @@ function assertSha(value: string): string {
   const clean = value.trim();
   if (!/^[0-9a-f]{4,64}$/i.test(clean)) throw new GitError("unknown", "Invalid commit sha");
   return clean;
+}
+
+export async function clone(url: string, directory: string, signal?: AbortSignal): Promise<void> {
+  const source = assertName(url, "repository url");
+  const target = directory.trim();
+  if (!target || target.startsWith("-") || !isAbsolute(target)) {
+    throw new GitError("unknown", "Clone destination must be an absolute path");
+  }
+
+  await git({
+    directory: dirname(target),
+    args: ["clone", source, target],
+    read: false,
+    timeoutMs: 300_000,
+    signal,
+  });
 }
 
 export async function merge(

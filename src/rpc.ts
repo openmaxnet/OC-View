@@ -488,6 +488,19 @@ export const Git = Rpc.define({
       output: object,
       errors,
     },
+    clone: {
+      input: {
+        type: "object",
+        properties: {
+          url: { type: "string" },
+          directory: { type: "string" },
+        },
+        required: ["url", "directory"],
+        additionalProperties: false,
+      },
+      output: object,
+      errors,
+    },
     removeRemote: {
       input: {
         type: "object",

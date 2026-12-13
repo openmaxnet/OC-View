@@ -303,6 +303,38 @@ export function ScmPanel(props: PanelProps) {
     if (confirmed) await run(() => api.removeRemote(directory(), choice));
   };
 
+  const cloneRepository = async () => {
+    const url = await ctx.dialogs.prompt({
+      title: ctx.t("scm.cloneUrl"),
+      placeholder: "https://github.com/org/repo.git",
+    });
+    if (!url) return;
+
+    let destination: string | undefined;
+    if (ctx.desktop) {
+      const [parent] = await ctx.desktop.pick({
+        directory: true,
+        title: ctx.t("scm.cloneParent"),
+      });
+      if (!parent) return;
+      const name =
+        url
+          .replace(/\/+$/, "")
+          .split(/[\\/:]/)
+          .pop()
+          ?.replace(/\.git$/, "") || "repository";
+      destination = `${parent.replace(/[\\/]+$/, "")}/${name}`;
+    } else {
+      destination = await ctx.dialogs.prompt({ title: ctx.t("scm.cloneParent") });
+    }
+    if (!destination) return;
+
+    await run(async () => {
+      await api.clone(url, destination);
+      setRepoFor(props.session.key, destination);
+    });
+  };
+
   const scmMenu = async () => {
     const action = await ctx.dialogs.select<string>({
       title: ctx.t("scm.more"),
@@ -451,35 +483,7 @@ export function ScmPanel(props: PanelProps) {
       return;
     }
     if (action === "clone") {
-      const url = await ctx.dialogs.prompt({
-        title: ctx.t("scm.cloneUrl"),
-        placeholder: "https://github.com/org/repo.git",
-      });
-      if (!url) return;
-
-      let destination: string | undefined;
-      if (ctx.desktop) {
-        const [parent] = await ctx.desktop.pick({
-          directory: true,
-          title: ctx.t("scm.cloneParent"),
-        });
-        if (!parent) return;
-        const name =
-          url
-            .replace(/\/+$/, "")
-            .split(/[\\/:]/)
-            .pop()
-            ?.replace(/\.git$/, "") || "repository";
-        destination = `${parent.replace(/[\\/]+$/, "")}/${name}`;
-      } else {
-        destination = await ctx.dialogs.prompt({ title: ctx.t("scm.cloneParent") });
-      }
-      if (!destination) return;
-
-      await run(async () => {
-        await api.clone(url, destination);
-        setRepoFor(props.session.key, destination);
-      });
+      await cloneRepository();
     }
   };
 
@@ -528,7 +532,7 @@ export function ScmPanel(props: PanelProps) {
           type="button"
           style="flex:1;min-width:0;display:flex;align-items:center;gap:4px;background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;font-weight:600"
           title={ctx.t("scm.checkout")}
-          onClick={() => void pickBranch()}
+          onClick={() => (ready() ? void pickBranch() : void chooseRepo())}
         >
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
             {branchLabel()}
@@ -601,6 +605,9 @@ export function ScmPanel(props: PanelProps) {
                     <div style="font-size:11px;opacity:.55">{ctx.t("scm.notRepo")}</div>
                     <ui.Button variant="neutral" size="small" onClick={() => void chooseRepo()}>
                       {ctx.t("scm.chooseRepo")}
+                    </ui.Button>
+                    <ui.Button variant="ghost" size="small" onClick={() => void cloneRepository()}>
+                      {ctx.t("scm.menu.clone")}
                     </ui.Button>
                   </div>
                 }

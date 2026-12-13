@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
+    "types": ["vite/client"]
+  },
+  "include": [
+    "src/gui.tsx",
+    "src/gui/**/*.ts",
+    "src/gui/**/*.tsx",
+    "src/git/graph.ts",
+    "src/git/types.ts",
+    "src/rpc.ts"
+  ]
+}

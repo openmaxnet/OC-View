@@ -1,0 +1,9 @@
+minimumReleaseAgeExclude:
+  - solid-js@1.9.21
+  - "@arethetypeswrong/cli@0.18.6"
+peerDependencyRules:
+  ignoreMissing:
+    - electron
+    - "@opentui/core"
+    - "@opentui/solid"
+    - "@opencode/theme"
